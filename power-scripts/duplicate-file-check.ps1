@@ -1,3 +1,27 @@
+# Version: 1.0.0
+
+<#
+.SYNOPSIS
+    Finds files that share the same name in the current folder and its subfolders.
+
+.DESCRIPTION
+    Scans the current folder and all subfolders and lists every name that appears more than
+    once, with the full path of each copy. The extension is ignored, so "report.pdf" and
+    "report.docx" count as the same name. Hidden files are skipped.
+
+    Nothing is changed or deleted; the script only reports.
+
+.PARAMETER Help
+    Show this help and exit.
+
+.EXAMPLE
+    duplicate-file-check.ps1
+    Lists the duplicate names under the current folder.
+#>
+param([switch]$Help)
+
+if ($Help) { Get-Help $PSCommandPath -Detailed; return }
+
 # Get all files in the current and subdirectories
 $files = Get-ChildItem -Path . -Recurse -File
 
@@ -36,7 +60,3 @@ $fileNames.GetEnumerator() | ForEach-Object {
 If (-not $foundDuplicates) {
     Write-Host "No duplicate files found."
 }
-
-# === Check for power-scripts update ===
-. (Join-Path $PSScriptRoot 'PowerScripts.Update.ps1')
-Update-PowerScriptsPrompt

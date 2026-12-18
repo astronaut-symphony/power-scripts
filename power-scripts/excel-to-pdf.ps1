@@ -1,41 +1,29 @@
+# Version: 1.0.0
+
 <#
 .SYNOPSIS
-    Export one or many Excel files to PDF (all sheets -> one PDF per workbook).
+    Exports one or more Excel workbooks to PDF, one PDF per workbook.
 
 .DESCRIPTION
-    Pops up a file dialog to pick one or more Excel files, then a folder dialog
-    to pick where the PDFs go. Each PDF is named after its workbook
-    (Report.xlsx -> Report.pdf) and contains every visible sheet, first to last.
-    Requires Microsoft Excel; if it is not installed the script stops before
-    doing anything.
+    Opens a file dialog (starting in the current folder) to pick one or more Excel files
+    (.xlsx, .xlsm, .xlsb, .xls), then a folder dialog to pick where the PDFs are saved.
+
+    Each workbook becomes one PDF with all its visible sheets, first to last, named after
+    the workbook (Report.xlsx -> Report.pdf). Existing PDFs with the same name are
+    overwritten. The Excel files are opened read-only and are not changed.
+
+    Requires Microsoft Excel; without it the script stops before doing anything.
 
 .PARAMETER Help
-    Show usage and exit.
+    Show this help and exit.
 
 .EXAMPLE
-    .\excel-to-pdf.ps1
+    excel-to-pdf.ps1
+    Pick the workbooks, then the output folder.
 #>
+param([switch]$Help)
 
-param(
-    [switch]$Help
-)
-
-if ($Help) {
-    Write-Host @"
-Usage:
-    .\excel-to-pdf.ps1 [-Help]
-
-Opens a file dialog to pick one or many Excel files, then a folder dialog to
-pick where the PDFs are saved. Each workbook becomes one PDF (all visible
-sheets, first to last) named after the Excel file, e.g. Report.xlsx -> Report.pdf.
-
-Options:
-    -Help    Show this help and exit.
-
-Requires Microsoft Excel. Existing PDFs with the same name are overwritten.
-"@
-    return
-}
+if ($Help) { Get-Help $PSCommandPath -Detailed; return }
 
 # === Pre-flight: Excel must be installed ===
 if (-not (Test-Path 'Registry::HKEY_CLASSES_ROOT\Excel.Application')) {
@@ -109,7 +97,3 @@ try {
 
 Write-Host ""
 Write-Host "Done. $ok exported, $failed failed. Output: $outDir" -ForegroundColor Cyan
-
-# === Check for power-scripts update ===
-. (Join-Path $PSScriptRoot 'PowerScripts.Update.ps1')
-Update-PowerScriptsPrompt

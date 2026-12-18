@@ -1,3 +1,66 @@
+# Version: 1.0.0
+
+<#
+.SYNOPSIS
+    Batch-renames files in the current folder and its subfolders from a list of old,new names.
+
+.DESCRIPTION
+    Reads a list file (list.txt by default) with one "oldname,newname" pair per line. Names
+    are without extension: every file whose name (without extension) equals oldname is
+    renamed to newname and keeps its extension, in any subfolder.
+
+        DWG-001,A-101
+        DWG-002,A-102
+
+    Each run writes a log to rename-files-logs\ in the current folder:
+      <timestamp>_rename_log.csv      every rename (old path, new path, time)
+      <timestamp>_missing_files.log   names from the list that were not found
+    With -Reverse and that same list you can undo a rename.
+
+    Folders that are always skipped: rename-files-logs, and the default exclude list
+    saved with -SetDefaultExclude (config\rename-files-exclude.txt next to this script).
+
+.PARAMETER List
+    Path of the list file. Default: list.txt in the current folder.
+
+.PARAMETER Extension
+    Only rename files with this extension (pdf or .pdf).
+
+.PARAMETER Include
+    Only rename files inside these top-level folders of the current folder.
+
+.PARAMETER Exclude
+    Skip these top-level folders of the current folder (this run only).
+
+.PARAMETER Reverse
+    Swap the columns: rename newname back to oldname.
+
+.PARAMETER SetDefaultExclude
+    Show and replace the folders that are skipped on every run, then exit.
+
+.PARAMETER Help
+    Show this help and exit.
+
+.EXAMPLE
+    rename-files.ps1
+    Rename using list.txt.
+
+.EXAMPLE
+    rename-files.ps1 -List names.txt -Extension pdf
+    Rename only PDF files, using names.txt.
+
+.EXAMPLE
+    rename-files.ps1 -Include FolderA,FolderB
+    Rename only inside FolderA and FolderB.
+
+.EXAMPLE
+    rename-files.ps1 -Reverse
+    Undo a rename made with the same list.
+
+.EXAMPLE
+    rename-files.ps1 -SetDefaultExclude
+    Set folders (e.g. _print,temp) to skip on every run.
+#>
 param (
     [string]$List = ".\list.txt",
     [string]$Extension = "",
@@ -8,47 +71,10 @@ param (
     [switch]$Help
 )
 
-if ($Help) {
-    Write-Host @"
-
-Rename Files Script (v.1.0.0)
------------------------------
-A flexible PowerShell script to batch rename files based on a mapping list, with folder inclusion/exclusion support.
-
-Usage:
-  rename-files.ps1 [options]
-
-Options:
-  -List                Input list file (default: list.txt).
-                       Format: oldname,newname (one pair per line).
-  -Extension           Filter by file extension (e.g., .pdf).
-  -Include             Include only these top folders (comma-separated).
-  -Exclude             Exclude specific top folders (comma-separated).
-  -Reverse             Swap old and new names from the list.
-  -SetDefaultExclude   Edit persistent default exclude folders.
-  -Help                Show this help.
-
-Examples: 
-  rename-files.ps1
-  rename-files.ps1 -List "myList.txt"
-  rename-files.ps1 -Extension ".pdf"
-  rename-files.ps1 -Include @("FolderA","FolderB")
-  rename-files.ps1 -Exclude @("FolderX","FolderY")
-  reanme-files.ps1 -Extension ".pdf" -Include @("FolderA","FolderB")
-  reanme-files.ps1 -Reverse
-  rename-files.ps1 -Include @("FolderA","FolderB") -Reverse
-  reanme-files.ps1 -SetDefaultExclude
-
-Notes:
-- This script always excludes 'rename-files-logs' and folders set in:
-  $HOME\Documents\PowerShell\power-scripts\config\rename-files-exclude.txt
-- Logs in 'rename-files-logs\'.
-"@
-    exit 0
-}
+if ($Help) { Get-Help $PSCommandPath -Detailed; return }
 
 # Config directory and default exclude config file
-$configDir = "$HOME\Documents\PowerShell\power-scripts\config"
+$configDir = Join-Path $PSScriptRoot 'config'
 $defaultExcludeFile = "$configDir\rename-files-exclude.txt"
 
 # Setup config directory if needed
@@ -192,7 +218,3 @@ if ($missingLog.Count -gt 0) {
     $missingLog | Out-File -FilePath $notFoundFile -Encoding UTF8
     Write-Host "Missing file log saved to: $notFoundFile" -ForegroundColor Yellow
 }
-
-# === Check for power-scripts update ===
-. (Join-Path $PSScriptRoot 'PowerScripts.Update.ps1')
-Update-PowerScriptsPrompt

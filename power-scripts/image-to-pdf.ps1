@@ -1,7 +1,44 @@
+# Version: 1.0.0
+
+<#
+.SYNOPSIS
+    Converts every image in the current folder into its own PDF.
+
+.DESCRIPTION
+    Takes the .jpg, .jpeg, .png, .bmp and .gif files in the current folder (not subfolders)
+    and prints each one to a single-page PDF with "Microsoft Print to PDF". The image is
+    scaled to fit the page, keeps its aspect ratio and is centred.
+
+    The PDFs are saved in a "PDF" subfolder, named after the image (photo.jpg -> PDF\photo.pdf).
+    Existing PDFs with the same name are overwritten.
+
+    Requires the "Microsoft Print to PDF" printer (built into Windows 10 and 11).
+
+.PARAMETER PaperSize
+    Page size: A3, A4 (default) or A5.
+
+.PARAMETER Landscape
+    Use landscape pages instead of portrait.
+
+.PARAMETER Help
+    Show this help and exit.
+
+.EXAMPLE
+    image-to-pdf.ps1
+    One A4 portrait PDF per image.
+
+.EXAMPLE
+    image-to-pdf.ps1 -PaperSize A3 -Landscape
+    One A3 landscape PDF per image.
+#>
 param(
-    [switch]$landscape,
-    [string]$paperSize = "A4"
+    [ValidateSet('A3', 'A4', 'A5')]
+    [string]$PaperSize = "A4",
+    [switch]$Landscape,
+    [switch]$Help
 )
+
+if ($Help) { Get-Help $PSCommandPath -Detailed; return }
 
 Add-Type -AssemblyName System.Drawing
 
@@ -97,7 +134,3 @@ foreach ($imageFile in $imageFiles) {
 }
 
 Write-Host "Conversion complete. PDFs saved to $outputDir."
-
-# === Check for power-scripts update ===
-. (Join-Path $PSScriptRoot 'PowerScripts.Update.ps1')
-Update-PowerScriptsPrompt
