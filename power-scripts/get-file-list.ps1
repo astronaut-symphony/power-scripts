@@ -1,30 +1,49 @@
+# Version: 1.0.0
+
+<#
+.SYNOPSIS
+    Writes the names of all files in the current folder and its subfolders to FileList.txt.
+
+.DESCRIPTION
+    Scans the current folder and all subfolders and writes the file names to FileList.txt in
+    the current folder, grouped under a [folder path] header per folder. FileList.txt is
+    overwritten on every run.
+
+    Folders whose name starts with a dot (.git, .vscode, ...) are skipped. By default names
+    are written without their extension.
+
+.PARAMETER Extension
+    Only list files with these extensions, with or without the dot (ps1, .txt).
+
+.PARAMETER WithExtension
+    Keep the extension in the names (report.pdf instead of report).
+
+.PARAMETER IncludeHidden
+    Also list hidden and system files.
+
+.PARAMETER Help
+    Show this help and exit.
+
+.EXAMPLE
+    get-file-list.ps1
+    All file names, without extensions.
+
+.EXAMPLE
+    get-file-list.ps1 -WithExtension
+    All file names, with extensions.
+
+.EXAMPLE
+    get-file-list.ps1 -Extension pdf,dwg -IncludeHidden
+    Only PDF and DWG files, hidden ones included.
+#>
 param (
-    [switch]$IncludeHidden,   # Include hidden/system files and folders
-        [switch]$WithExtension,   # Keep file extensions in output
-        [string[]]$Extension,     # Filter by one or more file extensions (e.g. ps1 or .ps1)
-        [switch]$Help             # Show usage information
+    [string[]]$Extension,
+    [switch]$WithExtension,
+    [switch]$IncludeHidden,
+    [switch]$Help
 )
 
-if ($Help) {
-        Write-Host @"
-Usage:
-    .\get-file-list.ps1 [-IncludeHidden] [-WithExtension] [-Extension <ext1,ext2,...>] [-Help]
-
-Options:
-    -IncludeHidden   Include hidden/system files and folders.
-    -WithExtension   Keep file extensions in output names.
-    -Extension       Only include files matching one or more extensions.
-                                     Accepts values with or without dot (example: ps1, .txt).
-    -Help            Show this help and exit.
-
-Examples:
-    .\get-file-list.ps1
-    .\get-file-list.ps1 -WithExtension
-    .\get-file-list.ps1 -Extension ps1
-    .\get-file-list.ps1 -Extension ps1,txt -IncludeHidden
-"@
-        return
-}
+if ($Help) { Get-Help $PSCommandPath -Detailed; return }
 
 # Define output file path
 $outputFile = "FileList.txt"
@@ -114,7 +133,3 @@ $files | ForEach-Object {
 Write-Progress -Activity "Exporting files..." -Completed
 
 Write-Host "File list exported to $outputFile successfully!"
-
-# === Check for power-scripts update ===
-. (Join-Path $PSScriptRoot 'PowerScripts.Update.ps1')
-Update-PowerScriptsPrompt

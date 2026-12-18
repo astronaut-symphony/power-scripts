@@ -1,10 +1,9 @@
 config/
 lib/
 Modules/
+Scripts/
 bin/
 Library/
-.update-check-cache
-.update-snooze-cache
 
 # Ignore VSCode/IDE/editor configs
 .vscode/

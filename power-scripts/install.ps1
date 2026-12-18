@@ -1,271 +1,181 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Installer AND updater for astronaut-symphony/power-scripts (per-user, no admin needed).
+    Copies the power-scripts you pick into Documents\PowerShell\power-scripts (per-user, no admin).
 
 .DESCRIPTION
-    One command does everything - run it again any time to update:
+    1. Lists the scripts as new / update / up to date (from each script's "# Version:" line)
+       and lets you pick which to copy (Enter = all)
+    2. Copies them into <Destination>\power-scripts (your config\ folder is left alone);
+       a script you edited there is saved as <name>.ps1.bak before it is overwritten
+    3. Offers to copy the example PowerShell profile (yours is kept as .bak if replaced)
+    4. Adds the power-scripts folder to your user PATH
+    5. Sets the execution policy to RemoteSigned for the current user
+    6. If PowerShell 7 is missing, offers to install it for your user with winget
+    6. If PowerShell 7 is missing, offers to install it for your user with winget
 
-      1. Downloads the latest GitHub release (no git needed)
-      2. Checks for PowerShell 7 (installs it via winget --scope user if missing,
-         falling back to the portable ZIP when winget isn't available)
-      3. Installs/updates Documents\PowerShell\power-scripts - the previous
-         version is kept as power-scripts_backup (one step of rollback)
-      4. Offers to use the bundled PowerShell profile (never overwrites yours
-         without asking)
-      5. Adds the power-scripts folder to the user PATH
-      6. Sets the execution policy to RemoteSigned for the current user
-      7. Sets up (or refreshes) the right-click context menu
-
-    Safe to re-run - every step checks current state before changing anything.
-    If Documents\PowerShell is a git checkout (a developer's working copy) the
-    installer stops without touching anything - use `git pull` there.
+    Run it again any time to update. Run from a clone, it copies from that clone;
+    via `irm | iex`, it downloads the main branch.
 
 .USAGE
     irm https://raw.githubusercontent.com/astronaut-symphony/power-scripts/main/power-scripts/install.ps1 | iex
 #>
+param([string]$Destination = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'PowerShell'))
 
 $ErrorActionPreference = 'Stop'
-$Repo         = 'astronaut-symphony/power-scripts'
-# Real Documents folder (follows OneDrive redirection); pwsh 7 looks for its profile here
-$TargetFolder = if ($PSScriptRoot) { Split-Path $PSScriptRoot -Parent } else { Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'PowerShell' }
-$ScriptsPath  = Join-Path $TargetFolder 'power-scripts'   # only this subfolder goes on PATH
+$Repo        = 'astronaut-symphony/power-scripts'
+$ScriptsPath = Join-Path $Destination 'power-scripts'
 
 function Write-Step($msg) { Write-Host "`n==> $msg" -ForegroundColor Cyan }
 function Write-Ok($msg)   { Write-Host "    OK: $msg" -ForegroundColor Green }
-function Write-Warn2($msg){ Write-Host "    !  $msg" -ForegroundColor Yellow }
 
-# ---------------------------------------------------------------------------
-# Guard: never touch a developer's git working copy
-# ---------------------------------------------------------------------------
-if (Test-Path (Join-Path $TargetFolder '.git')) {
-    Write-Host "`n'$TargetFolder' is a git checkout (development copy), so the installer will not touch it." -ForegroundColor Yellow
-    Write-Host "  - To update it, run: git -C `"$TargetFolder`" pull" -ForegroundColor Yellow
-    Write-Host "  - If this is NOT a development copy, delete its .git folder and run the installer again." -ForegroundColor Yellow
+# Never touch a developer's git working copy
+if (Test-Path (Join-Path $Destination '.git')) {
+    Write-Host "`n'$Destination' is a git checkout - update it with: git -C `"$Destination`" pull" -ForegroundColor Yellow
     return
 }
 
-# ---------------------------------------------------------------------------
-# Confirm before proceeding (skipped when the update prompt already asked)
-# ---------------------------------------------------------------------------
-if (-not $PowerScriptsAssumeYes) {
-    Write-Host "`nThis will install/update astronaut-symphony/power-scripts in $TargetFolder" -ForegroundColor Yellow
-    Write-Host "  - Download the latest release" -ForegroundColor Yellow
-    Write-Host "  - Install PowerShell 7 for your user (if missing)" -ForegroundColor Yellow
-    Write-Host "  - Add power-scripts to your PATH" -ForegroundColor Yellow
-    Write-Host "  - Set execution policy to RemoteSigned (current user)" -ForegroundColor Yellow
-    $confirm = Read-Host "`nProceed? (y/N)"
-    if ($confirm -ne 'y' -and $confirm -ne 'Y') {
-        Write-Host "Aborted." -ForegroundColor Red
+Write-Host "`nThis will copy power-scripts into $ScriptsPath," -ForegroundColor Yellow
+Write-Host "add that folder to your PATH, set the execution policy (current user) and offer to install PowerShell 7." -ForegroundColor Yellow
+if ((Read-Host "Proceed? (y/N)") -notmatch '^[Yy]$') {
+    Write-Host "Aborted. Nothing was changed." -ForegroundColor Red
+    return
+}
+
+# --- Source: this clone, or the main branch ZIP when run via irm | iex ---
+$tmpDir = $null
+if ($PSScriptRoot) {
+    $srcScripts = $PSScriptRoot
+} else {
+    Write-Step "Downloading power-scripts (main branch)..."
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $tmpDir = Join-Path $env:TEMP "power-scripts-$(Get-Random)"
+    try {
+        $zip = "$tmpDir.zip"
+        Invoke-WebRequest -Uri "https://github.com/$Repo/archive/refs/heads/main.zip" -OutFile $zip -UseBasicParsing
+        Expand-Archive -Path $zip -DestinationPath $tmpDir -Force
+        Remove-Item $zip -Force
+        $srcScripts = Join-Path (Get-ChildItem $tmpDir -Directory | Select-Object -First 1).FullName 'power-scripts'
+        Write-Ok "Downloaded."
+    } catch {
+        Write-Host "    Download failed: $($_.Exception.Message). Nothing was changed." -ForegroundColor Red
+        Remove-Item $tmpDir, "$tmpDir.zip" -Recurse -Force -ErrorAction SilentlyContinue
         return
     }
 }
+$srcProfile = Join-Path (Split-Path $srcScripts -Parent) 'Microsoft.PowerShell_profile.ps1'
 
-# ---------------------------------------------------------------------------
-# 1. Download the latest release first, so a network problem stops us before
-#    anything on this machine has changed
-# ---------------------------------------------------------------------------
-Write-Step "Downloading the latest release..."
-[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-$headers = @{ 'User-Agent' = 'power-scripts-installer' }
-$zipPath = $null; $tmpDir = $null
-try {
-    $tag = (Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers $headers -TimeoutSec 30).tag_name
-    $zipPath = Join-Path $env:TEMP "power-scripts-$tag.zip"
-    $tmpDir  = Join-Path $env:TEMP "power-scripts-extract-$(Get-Random)"
-    Invoke-WebRequest -Uri "https://github.com/$Repo/archive/refs/tags/$tag.zip" -OutFile $zipPath -Headers $headers -UseBasicParsing
-    Expand-Archive -Path $zipPath -DestinationPath $tmpDir -Force
-    $srcRoot    = (Get-ChildItem $tmpDir -Directory | Select-Object -First 1).FullName
-    $newScripts = Join-Path $srcRoot 'power-scripts'
-    if (-not (Test-Path (Join-Path $newScripts 'install.ps1'))) { throw "Unexpected release layout." }
-    Write-Ok "Downloaded release $tag."
-} catch {
-    Write-Host "    Download failed: $($_.Exception.Message)" -ForegroundColor Red
-    Write-Host "    Check your internet connection and try again. Nothing was changed." -ForegroundColor Yellow
-    if ($zipPath) { Remove-Item $zipPath -Force -ErrorAction SilentlyContinue }
-    if ($tmpDir)  { Remove-Item $tmpDir -Recurse -Force -ErrorAction SilentlyContinue }
-    return
+# --- 1. Compare with what's installed, then pick scripts ---
+# Version comes from a "# Version: x.y.z" line; .installed records the hash of each copied
+# script, so a script edited here afterwards is detected and backed up before overwriting.
+function Get-ScriptVersion($Path) {
+    $m = Select-String -Path $Path -Pattern '^#\s*Version:\s*(\S+)' -List
+    if ($m) { $m.Matches[0].Groups[1].Value }
+}
+function Test-Newer($New, $Old) {
+    $n = $null; $o = $null
+    if ([version]::TryParse([string]$New, [ref]$n) -and [version]::TryParse([string]$Old, [ref]$o)) { return $n -gt $o }
+    return $New -ne $Old
 }
 
-# ---------------------------------------------------------------------------
-# 2. Ensure PowerShell 7 is installed (per user, no admin rights needed)
-#
-#    winget with --scope user is the primary method. If winget is missing or
-#    fails, fall back to the portable ZIP unpacked into %LOCALAPPDATA%.
-# ---------------------------------------------------------------------------
+$manifestPath = Join-Path $ScriptsPath '.installed'
+$manifest = @{}
+if (Test-Path $manifestPath) {
+    $raw = Get-Content $manifestPath -Raw
+    if ($raw) { $manifest = ConvertFrom-StringData $raw }
+}
 
-# Looks for pwsh on PATH first, then in the usual install locations (a fresh
-# install isn't on this session's PATH yet).
-function Find-Pwsh {
-    $onPath = Get-Command pwsh -ErrorAction SilentlyContinue
-    if ($onPath) { return $onPath.Source }
-    $candidates = @(
-        (Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe'),
-        (Join-Path ${env:ProgramFiles(x86)} 'PowerShell\7\pwsh.exe'),
-        (Join-Path $env:LOCALAPPDATA 'Programs\PowerShell\7\pwsh.exe'),
-        (Join-Path $env:LOCALAPPDATA 'Microsoft\PowerShell\7\pwsh.exe'),
-        (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\pwsh.exe')
-    )
-    foreach ($c in $candidates) {
-        if ($c -and (Test-Path -LiteralPath $c)) { return $c }
+$scripts = @(Get-ChildItem $srcScripts -Filter '*.ps1' | Where-Object { $_.Name -ne 'install.ps1' } | Sort-Object Name | ForEach-Object {
+    $it = [pscustomobject]@{
+        Name = $_.Name; Src = $_.FullName; Dst = (Join-Path $ScriptsPath $_.Name)
+        SrcHash = (Get-FileHash $_.FullName).Hash; Version = (Get-ScriptVersion $_.FullName)
+        Status = 'new'; Modified = $false
     }
-    return $null
-}
-
-# winget writes the new PATH to the registry; pick it up without a restart.
-function Update-SessionPath {
-    $parts = @(
-        [Environment]::GetEnvironmentVariable('PATH', 'Machine'),
-        [Environment]::GetEnvironmentVariable('PATH', 'User')
-    ) | Where-Object { $_ }
-    $env:PATH = ($parts -join ';')
-}
-
-function Install-PwshWithWinget {
-    $winget = Get-Command winget -ErrorAction SilentlyContinue
-    if (-not $winget) {
-        Write-Warn2 "winget not found - skipping."
-        return $false
+    if (Test-Path $it.Dst) {
+        $dstHash = (Get-FileHash $it.Dst).Hash
+        $dstVer  = Get-ScriptVersion $it.Dst
+        # Not what we last installed (or no record, from the old installer) and not the new copy either
+        $it.Modified = ($dstHash -ne $it.SrcHash) -and ($dstHash -ne $manifest[$it.Name])
+        if ($dstHash -eq $it.SrcHash)                { $it.Status = 'up to date' }
+        elseif (Test-Newer $it.Version $dstVer)      { $it.Status = 'update'; $it.Version = "$dstVer -> $($it.Version)" }
+        else                                         { $it.Status = 'changed' }
     }
+    $it
+})
 
-    # Always per-user (the package is an MSIX): no admin rights or password prompt, even if this window is elevated.
-    Write-Host "    Installing PowerShell 7 via winget (user scope, no admin needed)..."
-    $wingetArgs = @(
-        'install', '--id', 'Microsoft.PowerShell', '--exact', '--source', 'winget', '--scope', 'user',
-        '--accept-source-agreements', '--accept-package-agreements', '--disable-interactivity'
-    )
-
-    & $winget.Source @wingetArgs
-    $code = $LASTEXITCODE
-    Update-SessionPath
-    if (Find-Pwsh) { return $true }
-    Write-Warn2 "winget didn't produce pwsh (exit code $code)."
-    return $false
+Write-Step "Available scripts:"
+$colors = @{ 'new' = 'Cyan'; 'update' = 'Yellow'; 'changed' = 'Yellow'; 'up to date' = 'DarkGray' }
+for ($i = 0; $i -lt $scripts.Count; $i++) {
+    $s = $scripts[$i]
+    $note = if ($s.Modified) { ' (edited here, will be backed up)' } else { '' }
+    Write-Host ("    {0,2}. {1,-30} {2,-16} {3}{4}" -f ($i + 1), $s.Name, $s.Version, $s.Status, $note) -ForegroundColor $colors[$s.Status]
+}
+$picked = @()
+while (-not $picked) {
+    $answer = (Read-Host "`n    Scripts to copy (e.g. 1,3,5; Enter = all)").Trim()
+    if (-not $answer) { $picked = $scripts; break }
+    $nums = $answer -split '[,;\s]+' | Where-Object { $_ }
+    $bad  = $nums | Where-Object { $_ -notmatch '^\d+$' -or [int]$_ -lt 1 -or [int]$_ -gt $scripts.Count }
+    if ($bad) { Write-Host "    Unknown choice: $($bad -join ', ')" -ForegroundColor Yellow; continue }
+    $picked = $nums | Sort-Object { [int]$_ } -Unique | ForEach-Object { $scripts[[int]$_ - 1] }
 }
 
-function Install-PwshWithZip {
-    $dest = Join-Path $env:LOCALAPPDATA 'Programs\PowerShell\7'
-    try {
-        Write-Warn2 "Falling back to the portable ZIP (installs to $dest)..."
-        $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/PowerShell/PowerShell/releases/latest' -Headers $headers
-        $asset   = $release.assets | Where-Object { $_.name -like '*-win-x64.zip' } | Select-Object -First 1
-        $zip     = Join-Path $env:TEMP $asset.name
-        Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip -UseBasicParsing
-        Expand-Archive -Path $zip -DestinationPath $dest -Force
-        Remove-Item $zip -Force
-        $userPath = [Environment]::GetEnvironmentVariable('PATH', 'User')
-        if (-not (($userPath -split ';') -contains $dest)) {
-            [Environment]::SetEnvironmentVariable('PATH', (($userPath, $dest | Where-Object { $_ }) -join ';'), 'User')
+# --- 2. Copy ---
+Write-Step "Copying into $ScriptsPath ..."
+New-Item -ItemType Directory -Path $ScriptsPath -Force | Out-Null
+$copied = 0
+foreach ($s in $picked) {
+    if ($s.Status -ne 'up to date') {
+        if ($s.Modified) {
+            Copy-Item $s.Dst "$($s.Dst).bak" -Force
+            Write-Host "    ! $($s.Name) was edited here - your copy is saved as $($s.Name).bak" -ForegroundColor Yellow
         }
-        Update-SessionPath
-        return [bool](Find-Pwsh)
-    } catch {
-        Write-Warn2 "Portable install failed: $($_.Exception.Message)"
-        return $false
+        Copy-Item $s.Src $ScriptsPath -Force
+        Write-Host "    + $($s.Name)"
+        $copied++
     }
+    $manifest[$s.Name] = $s.SrcHash
 }
+$manifest.GetEnumerator() | Sort-Object Key | ForEach-Object { "$($_.Key)=$($_.Value)" } | Set-Content $manifestPath
+# Leftovers of the old release-based installer; the old profile would keep running its update check
+'install.ps1', 'PowerScripts.Update.ps1', 'version.txt', 'uninstall.ps1', 'setup-context-menu.ps1', 'Register-ContextMenuScript.ps1', '.update-check-cache', '.update-snooze-cache', '.profile-seen' |
+    ForEach-Object { Remove-Item (Join-Path $ScriptsPath $_) -Force -ErrorAction SilentlyContinue }
+Write-Ok "$copied script(s) copied, $(@($picked).Count - $copied) already up to date."
 
-Write-Step "Checking for PowerShell 7..."
-$pwshExe = Find-Pwsh
-if ($pwshExe) {
-    Write-Ok "PowerShell 7 already installed ($pwshExe)."
-} else {
-    if (Install-PwshWithWinget) {
-        Write-Ok "PowerShell 7 installed via winget."
-    } elseif (Install-PwshWithZip) {
-        Write-Ok "PowerShell 7 installed (portable ZIP)."
-    }
-
-    $pwshExe = Find-Pwsh
-    if ($pwshExe) {
-        Write-Host "    Location: $pwshExe"
-    } else {
-        Write-Warn2 "Could not install PowerShell 7 automatically."
-        Write-Warn2 "Install it with: winget install --id Microsoft.PowerShell -e --scope user"
-        Write-Warn2 "or download it from https://github.com/PowerShell/PowerShell/releases/latest"
-    }
-}
-
-# ---------------------------------------------------------------------------
-# 3. Install/update the power-scripts folder
-#
-#    Files are copied over the existing folder (no folder rename, so it still
-#    works while a terminal is sitting inside it). The previous version is kept
-#    as power-scripts_backup. Files removed from the release are removed here
-#    too, except dotfile caches and your local config\ folder.
-# ---------------------------------------------------------------------------
-Write-Step "Installing power-scripts $tag into $ScriptsPath ..."
-if (Test-Path $ScriptsPath) {
-    $backup = Join-Path $TargetFolder 'power-scripts_backup'
-    if (Test-Path $backup) { Remove-Item $backup -Recurse -Force }
-    Copy-Item $ScriptsPath $backup -Recurse
-    Get-ChildItem $ScriptsPath -Recurse -File |
-        Where-Object { $_.Name -notlike '.*' } |
-        ForEach-Object {
-            $rel = $_.FullName.Substring($ScriptsPath.Length).TrimStart('\')
-            if ($rel -notlike 'config\*' -and -not (Test-Path (Join-Path $newScripts $rel))) {
-                Remove-Item $_.FullName -Force
-            }
-        }
-    Write-Ok "Previous version kept in '$backup'."
-} else {
-    New-Item -ItemType Directory -Path $ScriptsPath -Force | Out-Null
-}
-Copy-Item (Join-Path $newScripts '*') $ScriptsPath -Recurse -Force
-# Keep the local version in step with the release tag, so the update check can't loop on a forgotten bump
-Set-Content -Path (Join-Path $ScriptsPath 'version.txt') -Value $tag.TrimStart('v') -NoNewline
-Write-Ok "Installed release $tag."
-
-# ---------------------------------------------------------------------------
-# 4. PowerShell profile - never overwritten without asking
-#    (asked again only when the release ships a different profile than the
-#    one you last answered about)
-# ---------------------------------------------------------------------------
-$srcProfile = Join-Path $srcRoot 'Microsoft.PowerShell_profile.ps1'
-$dstProfile = Join-Path $TargetFolder 'Microsoft.PowerShell_profile.ps1'
+# --- 3. Profile (never overwritten without asking) ---
+$dstProfile = Join-Path $Destination 'Microsoft.PowerShell_profile.ps1'
 if (Test-Path $srcProfile) {
-    Write-Step "Checking PowerShell profile..."
-    $srcHash  = (Get-FileHash $srcProfile).Hash
-    $seenFile = Join-Path $ScriptsPath '.profile-seen'
+    Write-Step "PowerShell profile..."
     if (-not (Test-Path $dstProfile)) {
-        Copy-Item $srcProfile $dstProfile
-        Write-Ok "Profile installed."
-    } elseif ((Get-FileHash $dstProfile).Hash -eq $srcHash) {
-        Write-Ok "Profile already up to date."
-    } elseif ((Test-Path $seenFile) -and ((Get-Content $seenFile -Raw).Trim() -eq $srcHash)) {
-        Write-Ok "Keeping your own profile."
-    } else {
-        Write-Warn2 "You already have a PowerShell profile that differs from the one shipped with power-scripts."
-        $use = Read-Host "    Use the power-scripts profile instead? Yours is saved as a .bak copy. (y/N)"
-        if ($use -eq 'y' -or $use -eq 'Y') {
-            Copy-Item $dstProfile "$dstProfile.bak" -Force
-            Copy-Item $srcProfile $dstProfile -Force
-            Write-Ok "Profile replaced (old one saved as Microsoft.PowerShell_profile.ps1.bak)."
+        if ((Read-Host "    Copy the example profile (git-aware prompt)? (y/N)") -match '^[Yy]$') {
+            Copy-Item $srcProfile $dstProfile
+            Write-Ok "Profile copied."
         } else {
-            Write-Ok "Keeping your own profile."
+            Write-Host "    Skipped." -ForegroundColor DarkGray
         }
-        Set-Content -Path $seenFile -Value $srcHash -NoNewline
+    } elseif ((Get-FileHash $dstProfile).Hash -eq (Get-FileHash $srcProfile).Hash) {
+        Write-Ok "Profile already up to date."
+    } elseif ((Read-Host "    Replace your profile with the example one? Yours is saved as .bak. (y/N)") -match '^[Yy]$') {
+        Copy-Item $dstProfile "$dstProfile.bak" -Force
+        Copy-Item $srcProfile $dstProfile -Force
+        Write-Ok "Profile replaced (old one saved as Microsoft.PowerShell_profile.ps1.bak)."
+    } else {
+        Write-Ok "Keeping your own profile."
     }
 }
+if ($tmpDir) { Remove-Item $tmpDir -Recurse -Force -ErrorAction SilentlyContinue }
 
-Remove-Item $zipPath -Force -ErrorAction SilentlyContinue
-Remove-Item $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
-
-# ---------------------------------------------------------------------------
-# 5. Add power-scripts folder to user PATH
-# ---------------------------------------------------------------------------
+# --- 4. PATH ---
 Write-Step "Adding power-scripts folder to PATH..."
 $currentPath = [Environment]::GetEnvironmentVariable('PATH', 'User')
 if (-not (($currentPath -split ';') -contains $ScriptsPath)) {
     [Environment]::SetEnvironmentVariable('PATH', (($currentPath, $ScriptsPath | Where-Object { $_ }) -join ';'), 'User')
-    Write-Ok "Added $ScriptsPath to PATH. Restart your terminal to pick it up."
+    Write-Ok "Added $ScriptsPath to PATH."
 } else {
     Write-Ok "Already on PATH."
 }
 
-# ---------------------------------------------------------------------------
-# 6. Set execution policy so scripts can run
-# ---------------------------------------------------------------------------
+# --- 5. Execution policy ---
 Write-Step "Setting execution policy..."
 $currentPolicy = Get-ExecutionPolicy -Scope CurrentUser
 if ($currentPolicy -eq 'Restricted' -or $currentPolicy -eq 'Undefined' -or $currentPolicy -eq 'AllSigned') {
@@ -275,22 +185,24 @@ if ($currentPolicy -eq 'Restricted' -or $currentPolicy -eq 'Undefined' -or $curr
     Write-Ok "Execution policy already permissive ($currentPolicy)."
 }
 
-# ---------------------------------------------------------------------------
-# 7. Right-click menu: refresh what's already registered, or offer to set it up
-# ---------------------------------------------------------------------------
-Write-Step "Right-click menu..."
-$setupMenu = Join-Path $ScriptsPath 'setup-context-menu.ps1'
-$hadMenu   = (Test-Path 'HKCU:\Software\Classes\Directory\Background\shell\PowerScripts') -or
-             (Test-Path 'HKCU:\Software\Classes\Directory\shell\PowerScripts')
-if ($hadMenu) {
-    & $setupMenu -Refresh
-} else {
-    $answer = Read-Host "    Set up the right-click menu now? (y/N)"
-    if ($answer -eq 'y' -or $answer -eq 'Y') {
-        & $setupMenu
-    } else {
-        Write-Host "    Skipped. Run setup-context-menu.ps1 any time to set it up." -ForegroundColor DarkGray
+# --- 6. PowerShell 7 (optional) ---
+Write-Step "PowerShell 7..."
+if (Get-Command pwsh -ErrorAction SilentlyContinue) {
+    Write-Ok "Already installed."
+} elseif (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+    Write-Host "    Not installed, and winget is missing. Get it from https://aka.ms/powershell-release?tag=stable" -ForegroundColor Yellow
+} elseif ((Read-Host "    The scripts are written for PowerShell 7. Install it for your user (no admin)? (y/N)") -match '^[Yy]$') {
+    winget install --id Microsoft.PowerShell --exact --source winget --scope user --accept-source-agreements --accept-package-agreements --disable-interactivity
+    if ($LASTEXITCODE -eq 0) {
+        Write-Ok "PowerShell 7 installed."
+        Write-Host "    To make it the default in Windows Terminal (used by 'Open in Terminal'):" -ForegroundColor Cyan
+        Write-Host "      1. Open Terminal and press Ctrl+, (Settings)"
+        Write-Host "      2. Startup -> Default profile -> pick 'PowerShell' (not 'Windows PowerShell')"
+        Write-Host "      3. Click Save"
     }
+    else { Write-Host "    winget failed (exit code $LASTEXITCODE). Try: winget install --id Microsoft.PowerShell -e --scope user" -ForegroundColor Yellow }
+} else {
+    Write-Host "    Skipped." -ForegroundColor DarkGray
 }
 
-Write-Host "`nDone! Restart your terminal, then open PowerShell 7 and start using the scripts.`n" -ForegroundColor Green
+Write-Host "`nDone! Restart your terminal.`n" -ForegroundColor Green

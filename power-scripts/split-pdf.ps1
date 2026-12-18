@@ -1,7 +1,40 @@
+# Version: 1.0.0
+
+<#
+.SYNOPSIS
+    Splits a PDF into one PDF per page.
+
+.DESCRIPTION
+    Splits the PDF into single pages, saved as 1.pdf, 2.pdf, ... in a new folder next to
+    the PDF, named after it (Plans.pdf -> Plans\1.pdf, Plans\2.pdf, ...). If that folder
+    already exists you are asked before its files are overwritten.
+
+    Without -FilePath a file dialog opens in the current folder to pick the PDF.
+
+    Uses the PSWritePDF module. If it is missing, the script offers to install it for
+    your user from the PowerShell Gallery (needs internet once).
+
+.PARAMETER FilePath
+    The PDF to split. Optional; without it a file dialog opens.
+
+.PARAMETER Help
+    Show this help and exit.
+
+.EXAMPLE
+    split-pdf.ps1
+    Pick the PDF in a file dialog.
+
+.EXAMPLE
+    split-pdf.ps1 .\Plans.pdf
+    Split Plans.pdf into Plans\1.pdf, Plans\2.pdf, ...
+#>
 param(
     [Parameter(Position = 0)]
-    [string]$FilePath
+    [string]$FilePath,
+    [switch]$Help
 )
+
+if ($Help) { Get-Help $PSCommandPath -Detailed; return }
 
 # === Interactive file picker if no FilePath provided ===
 if (-not $FilePath) {
@@ -145,7 +178,3 @@ Get-ChildItem -Path $outputDir -Filter '*.pdf' |
 Write-Host ""
 Write-Host "Split completed successfully." -ForegroundColor Green
 Write-Host "Output folder: $outputDir" -ForegroundColor Green
-
-# === Check for power-scripts update ===
-. (Join-Path $PSScriptRoot 'PowerScripts.Update.ps1')
-Update-PowerScriptsPrompt

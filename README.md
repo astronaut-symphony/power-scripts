@@ -1,79 +1,82 @@
-# PowerShell 7 Script Collection
+# PowerShell Script Collection
 
-A personal collection of PowerShell 7 scripts to automate repetitive tasks and manage files.
+A personal collection of PowerShell scripts to automate repetitive tasks and manage files. Take the ones you need, set up only what you want.
 
-## Install, update and uninstall
+## Scripts
 
-Everything is **per-user — no administrator rights or password needed** — and works from **Windows PowerShell 5.1 (built into Windows) or PowerShell 7+**. Open PowerShell and run:
+| Script | What it does |
+|---|---|
+| `duplicate-file-check.ps1` | Lists files with the same name (ignoring extension) in the current folder and subfolders |
+| `get-file-list.ps1` | Writes the file names in the current folder to a list (`-WithExtension`, `-Extension`, `-IncludeHidden`) |
+| `copy-by-list.ps1` | Copies files picked by a pasted list of names to another folder (window-based; optional subfolders and suffix matching) |
+| `rename-files.ps1` | Batch-renames files from a mapping list (`list.txt`); default excludes live in `config\` next to the script |
+| `split-pdf.ps1` | Splits a PDF into one file per page (installs the `PSWritePDF` module on first use) |
+| `image-to-pdf.ps1` | Turns the images in the current folder into PDFs (`-PaperSize A3/A4/A5`, `-Landscape`) |
+| `excel-to-pdf.ps1` | Converts Excel workbooks to PDF, one PDF per workbook (needs Microsoft Excel) |
+| `generate-replace-autocad.ps1` | Generates an AutoCAD LISP for batch text replacement |
 
-**Install** (and **update** — it's the same command):
+Every script has built-in help: `split-pdf.ps1 -Help` (or `Get-Help split-pdf.ps1 -Full`). They work on the **current folder**: right-click inside the folder → **Open in Terminal** (Windows 10: Shift + right-click → *Open PowerShell window here*), then type the script name, e.g. `split-pdf.ps1`.
+
+> **Note:** "Open in Terminal" opens Windows Terminal's default profile, which is usually Windows PowerShell 5.1. The scripts are written for PowerShell 7, so make PowerShell 7 the default (see [PowerShell 7](#powershell-7) below), or type `pwsh` first.
+
+## Install
+
+### Option A: installer
+
+Open PowerShell and run (run it again any time to update):
 
 ```powershell
 irm https://raw.githubusercontent.com/astronaut-symphony/power-scripts/main/power-scripts/install.ps1 | iex
 ```
 
-**Uninstall:**
+It asks which scripts you want, copies them to `Documents\PowerShell\power-scripts`, offers to copy the example profile (yours is saved as `.bak` if you replace it), adds that folder to your user `PATH`, sets the execution policy to `RemoteSigned` for your user and, if PowerShell 7 is missing, offers to install it for your user. No admin rights needed.
+
+### Option B: manual
+
+Download the `.ps1` files you want and put them anywhere. To run scripts, you may need once:
 
 ```powershell
-irm https://raw.githubusercontent.com/astronaut-symphony/power-scripts/main/power-scripts/uninstall.ps1 | iex
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 ```
 
-### What the installer does
+To call them by name from any folder, add their folder to your user `PATH`.
 
-1. Downloads the **latest GitHub release** (no git needed). If the download fails, nothing is changed.
-2. Installs **PowerShell 7** for your user with `winget` if it's missing (portable ZIP fallback if winget isn't available).
-3. Puts the scripts in `Documents\PowerShell\power-scripts`. When updating, the previous version is kept as `power-scripts_backup`, so you can go back one step.
-4. If you already have a PowerShell profile, it **asks** before using the bundled one (yours is saved as a `.bak`). It never overwrites your profile silently.
-5. Adds `power-scripts` to your user `PATH` and sets the execution policy to `RemoteSigned` (current user only).
-6. Offers to set up the right-click menu — or, on an update, refreshes the entries you already have.
+## Optional setup
 
-Restart your terminal afterward and you're ready to go. Re-running the installer is always safe.
+### PowerShell 7
 
-> If `Documents\PowerShell` is a git checkout (a developer's working copy), the installer and the update prompt leave it alone — update that with `git pull`.
+The scripts are written for PowerShell 7. The installer offers to install it; to do it yourself:
 
-### Right-click menu
-
-Right-click **empty space inside a folder** → **Power Script**, then pick:
-
-| Menu item | What it does |
-|---|---|
-| Check Duplicates | `duplicate-file-check.ps1` |
-| Get File List | `get-file-list.ps1` |
-| Split PDF | `split-pdf.ps1` |
-| Excel to PDF | `excel-to-pdf.ps1` — pick one or many Excel files, then a folder; each workbook becomes one PDF with all its sheets (needs Microsoft Excel) |
-
-To choose which entries are shown, run `setup-context-menu.ps1` and pick numbers to toggle them. All scripts can also be run directly from a terminal (e.g. `get-file-list.ps1 -WithExtension`; add `-Help` to see the options of a script).
-
-### Updates
-
-Updates come from **GitHub releases**. Every script reminds you at the end of a run (checked at most once every 24 hours; a new terminal also checks quietly) when a newer release exists. Answer `Y` to update right away, `N` to skip, or `I` to ignore the prompt for a few days. To check immediately, run `Test-PowerScriptsUpdate -Force`, or just run the install command again.
-
-### Uninstall
-
-The uninstaller removes `power-scripts` from your `PATH`, removes the right-click menu entries, deletes the `power-scripts` folder (after asking) and optionally resets the execution policy. PowerShell 7 and your profile are **not** removed.
-
-## Folder Structure
-
-```
-Documents\PowerShell\
-├── power-scripts\          ← all scripts, install.ps1, uninstall.ps1, version.txt (added to PATH)
-│   ├── config\             ← local configuration, kept across updates
-│   └── .update-*-cache     ← update-check/snooze state
-├── power-scripts_backup\   ← previous version, created by an update
-├── Modules\                ← installed PowerShell modules (e.g. PSWritePDF), not touched
-└── Microsoft.PowerShell_profile.ps1
+```powershell
+winget install --id Microsoft.PowerShell -e --scope user
 ```
 
-## For developers
+Then make it the default in Windows Terminal, so **Open in Terminal** starts PowerShell 7:
 
-Clone the repo (`git clone https://github.com/astronaut-symphony/power-scripts.git "$HOME\Documents\PowerShell"`) instead of using the installer, and update with `git pull`. The installer and the update prompt detect the `.git` folder and stay out of the way.
+1. Open Terminal and press `Ctrl+,` (Settings).
+2. **Startup → Default profile** → pick **PowerShell** (not *Windows PowerShell*). If it isn't listed yet, close and reopen Terminal.
+3. Click **Save**.
 
-**Releasing a new version** (what users receive is the latest *release*, not `main`):
+### Profile
 
-1. Put your changes on `main` and bump `power-scriptsersion.txt` (e.g. `1.0.3`).
-2. Create a GitHub release with the matching tag (`v1.0.3`). Until then, nobody is offered the update.
+`Microsoft.PowerShell_profile.ps1` is an example profile with a git-aware prompt. Copy it to the path in `$PROFILE` if you want it.
 
-Want to contribute? Fork this repo, create a branch (`git checkout -b feat/feature-name`), commit, push and open a pull request.
+## Update
+
+Run the installer again: it lists each script as **new**, **update** (with old -> new version) or **up to date**, and only copies what changed. A script you edited in the install folder is saved as `<name>.ps1.bak` before being overwritten. Or `git pull` if you cloned the repo.
+
+## Uninstall
+
+1. Delete the `power-scripts` folder.
+2. Remove it from your user `PATH` (*Settings → System → About → Advanced system settings → Environment Variables*).
+3. If an older version set up the "Power Script" right-click menu, remove it:
+   ```powershell
+   Remove-Item 'HKCU:\Software\Classes\Directory\Background\shell\PowerScripts' -Recurse
+   ```
+
+## Contributing
+
+Every script starts with a `# Version: x.y.z` line; bump it when you change the script, so the installer offers the update. Fork this repo, create a branch (`git checkout -b feat/feature-name`), commit, push and open a pull request.
 
 ## License
 
